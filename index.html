@@ -84,6 +84,17 @@
   .tolak { background:#991b1b; }
   dl.detail { grid-template-columns:auto 1fr; }
   dl.detail dd { word-break:break-word; }
+  .butir { border-top:1px solid var(--garis); padding:12px 0; }
+  .butir:first-child { border-top:0; }
+  .butir .baris { display:flex; align-items:center; gap:8px; }
+  .butir .nama { flex:1; font-weight:600; }
+  .butir button.tg { display:inline-block; width:auto; padding:8px 12px; font-size:14px; font-weight:600;
+                     background:#fff; color:#374151; border:1px solid #d1d5db; }
+  .butir button.tg.ok.on { background:#dcfce7; color:#166534; border-color:#16a34a; }
+  .butir button.tg.no.on { background:#fee2e2; color:#991b1b; border-color:#dc2626; }
+  .butir .detail { margin-top:10px; padding:10px; background:#f9fafb; border-radius:8px; }
+  .butir select { width:100%; padding:10px; border:1px solid #d1d5db; border-radius:8px; font-size:16px; margin-bottom:8px; background:#fff; }
+  .butir textarea { min-height:60px; margin-bottom:8px; }
   [hidden] { display:none !important; }
   footer { text-align:center; color:var(--abu); font-size:12px; margin:18px 0 8px; }
 </style>
@@ -109,6 +120,7 @@
       <dl>
         <dt>Cek rutin terakhir</dt><dd id="cekTerakhir"></dd>
         <dt>Kondisi terakhir</dt><dd id="kondisi"></dd>
+        <dt id="dtKb" hidden>Ceklis kebersihan</dt><dd id="ddKb" hidden></dd>
       </dl>
     </div>
 
@@ -170,6 +182,35 @@
     </div>
 
     <a class="btn sekunder" id="linkCek" hidden>Log Cek Rutin (khusus petugas)</a>
+    <button type="button" class="btn sekunder" id="btnCeklis" hidden>Ceklis Kebersihan (petugas)</button>
+
+    <form id="formCeklis" class="card" hidden novalidate>
+      <h2>Ceklis Kebersihan – <span id="kodeCeklis"></span></h2>
+      <div id="langkahPin">
+        <label for="pin">PIN petugas</label>
+        <div class="cek-baris">
+          <input type="password" id="pin" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 angka">
+          <button type="button" id="btnPin">Masuk</button>
+        </div>
+        <div class="pilihan"><label><input type="checkbox" id="ingatPin" checked>Ingat PIN di HP ini</label></div>
+      </div>
+      <div id="areaButir" hidden>
+        <p class="meta" id="halo"></p>
+        <button type="button" class="sekunder" id="btnSemuaBersih">Tandai semua bersih</button>
+        <div id="daftarButir"></div>
+      </div>
+      <div class="galat" id="galatCeklis"></div>
+      <br>
+      <button type="submit" id="btnKirimCeklis" hidden>Simpan Ceklis</button>
+      <button type="button" class="sekunder" id="btnBatalCeklis">Batal</button>
+    </form>
+
+    <div id="suksesCeklis" class="card sukses" hidden>
+      <h2>Ceklis tersimpan</h2>
+      <div class="id" id="ckWaktu"></div>
+      <div class="meta" id="ckStatus"></div>
+      <ul class="lap" id="ckTindak" style="text-align:left;margin-top:10px"></ul>
+    </div>
   </div>
 
   <!-- Pantau laporan (pelapor) -->
@@ -301,6 +342,12 @@
       $('kartuAset').hidden = false;
     }
 
+    if (d.kebersihan && d.kebersihan.butir && d.kebersihan.butir.length) {
+      KB = d.kebersihan;
+      $('ddKb').textContent = KB.terakhir; $('dtKb').hidden = false; $('ddKb').hidden = false;
+      $('btnCeklis').hidden = false;
+    }
+
     if (d.linkCek && /^https:\/\/docs\.google\.com\//.test(d.linkCek)) {
       $('linkCek').href = d.linkCek; $('linkCek').hidden = false;
     }
@@ -430,6 +477,121 @@
   } else {
     panggil(API + '?api=ruang&r=' + encodeURIComponent(idRuang)).then(render).catch(gagalMuat);
   }
+
+  // ---------- Ceklis kebersihan (petugas) ----------
+  var KB = null, PIN = '';
+  var KATEGORI = ['Kotor berat / perlu penanganan khusus', 'Rusak / perlu perbaikan', 'Perlengkapan habis'];
+  function ambilPin() { try { return localStorage.getItem('pinPetugas') || ''; } catch (e) { return ''; } }
+  function simpanPin(p) {
+    try { if ($('ingatPin').checked) localStorage.setItem('pinPetugas', p); else localStorage.removeItem('pinPetugas'); } catch (e) {}
+  }
+  function lupakanPin() { try { localStorage.removeItem('pinPetugas'); } catch (e) {} }
+  function galatCk(pesan) {
+    var g = $('galatCeklis'); g.textContent = pesan || ''; g.style.display = pesan ? 'block' : 'none';
+    if (pesan) g.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  $('btnCeklis').onclick = function () {
+    $('formCeklis').hidden = false; $('btnCeklis').hidden = true; $('areaTombol').hidden = true;
+    $('kodeCeklis').textContent = CFG.idRuangan;
+    var p = ambilPin(); $('pin').value = p;
+    $('formCeklis').scrollIntoView({ behavior: 'smooth' });
+    if (p) $('btnPin').click();
+  };
+  $('btnBatalCeklis').onclick = function () {
+    $('formCeklis').hidden = true; $('btnCeklis').hidden = false; $('areaTombol').hidden = false; galatCk('');
+  };
+
+  $('btnPin').onclick = function () {
+    var p = $('pin').value.replace(/\D/g, '');
+    if (p.length !== 6) return galatCk('PIN terdiri dari 6 angka.');
+    galatCk(''); var b = $('btnPin'); b.disabled = true; b.textContent = '...';
+    panggil(API, { method: 'POST', body: JSON.stringify({ aksi: 'pinCeklis', idRuangan: CFG.idRuangan, pin: p }) })
+      .then(function (res) {
+        b.disabled = false; b.textContent = 'Masuk';
+        if (!res.ok) { lupakanPin(); return galatCk(res.error); }
+        PIN = p; simpanPin(p);
+        $('halo').textContent = 'Petugas: ' + res.nama + '. Pilih Bersih atau Bermasalah untuk setiap butir.';
+        $('langkahPin').hidden = true; renderButir();
+        $('areaButir').hidden = false; $('btnKirimCeklis').hidden = false;
+      })
+      .catch(function () { b.disabled = false; b.textContent = 'Masuk'; galatCk('Gagal terhubung. Periksa koneksi lalu coba lagi.'); });
+  };
+
+  function renderButir() {
+    var w = $('daftarButir'); w.innerHTML = '';
+    KB.butir.forEach(function (nama, i) {
+      var el = document.createElement('div'); el.className = 'butir'; el.dataset.butir = nama; el.dataset.hasil = '';
+      var baris = document.createElement('div'); baris.className = 'baris';
+      var n = document.createElement('span'); n.className = 'nama'; n.textContent = nama;
+      var ok = document.createElement('button'); ok.type = 'button'; ok.className = 'tg ok'; ok.textContent = 'Bersih';
+      var no = document.createElement('button'); no.type = 'button'; no.className = 'tg no'; no.textContent = 'Bermasalah';
+      baris.appendChild(n); baris.appendChild(ok); baris.appendChild(no);
+      var det = document.createElement('div'); det.className = 'detail'; det.hidden = true;
+      var sel = document.createElement('select');
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Jenis masalah...'; sel.appendChild(o0);
+      KATEGORI.forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = k; sel.appendChild(o); });
+      var cat = document.createElement('textarea'); cat.maxLength = 300; cat.placeholder = 'Catatan singkat, mis. kaca retak di sisi pintu';
+      var lab = document.createElement('div'); lab.className = 'hint'; lab.textContent = 'Foto (wajib):';
+      var f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*';
+      det.appendChild(sel); det.appendChild(cat); det.appendChild(lab); det.appendChild(f);
+      el.appendChild(baris); el.appendChild(det);
+      var pilih = function (h) {
+        el.dataset.hasil = h; ok.classList.toggle('on', h === 'Bersih'); no.classList.toggle('on', h === 'Bermasalah');
+        det.hidden = h !== 'Bermasalah';
+      };
+      ok.onclick = function () { pilih('Bersih'); };
+      no.onclick = function () { pilih('Bermasalah'); };
+      el._pilih = pilih; el._sel = sel; el._cat = cat; el._foto = f;
+      w.appendChild(el);
+    });
+  }
+  $('btnSemuaBersih').onclick = function () {
+    Array.prototype.forEach.call(document.querySelectorAll('#daftarButir .butir'), function (el) { el._pilih('Bersih'); });
+  };
+
+  $('formCeklis').onsubmit = function (ev) {
+    ev.preventDefault(); galatCk('');
+    var els = Array.prototype.slice.call(document.querySelectorAll('#daftarButir .butir'));
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], nm = el.dataset.butir;
+      if (!el.dataset.hasil) return galatCk('Butir "' + nm + '" belum dinilai.');
+      if (el.dataset.hasil === 'Bermasalah') {
+        if (!el._sel.value) return galatCk('Pilih jenis masalah untuk "' + nm + '".');
+        if (!el._foto.files[0]) return galatCk('Foto wajib untuk butir bermasalah "' + nm + '".');
+      }
+    }
+    var btn = $('btnKirimCeklis'); btn.disabled = true; btn.textContent = 'Menyimpan...';
+    var items = [];
+    var rantai = Promise.resolve();
+    els.forEach(function (el) {
+      rantai = rantai.then(function () {
+        var it = { butir: el.dataset.butir, hasil: el.dataset.hasil };
+        if (it.hasil !== 'Bermasalah') { items.push(it); return; }
+        it.kategori = el._sel.value; it.catatan = el._cat.value.trim();
+        return kompres(el._foto.files[0]).then(function (foto) { it.foto = foto; items.push(it); });
+      });
+    });
+    rantai.then(function () {
+      return panggil(API, { method: 'POST', body: JSON.stringify({ aksi: 'ceklis', idRuangan: CFG.idRuangan, pin: PIN, items: items }) });
+    }).then(function (res) {
+      if (!res.ok) throw new Error(res.error);
+      $('formCeklis').hidden = true;
+      $('ckWaktu').textContent = 'Pukul ' + res.waktu;
+      $('ckStatus').textContent = (res.slot ? 'Jadwal batas ' + res.slot + ': ' : '') + res.status + ' · ' + res.id;
+      $('ckTindak').innerHTML = '';
+      (res.tindak || []).forEach(function (t) {
+        var li = document.createElement('li');
+        li.textContent = t.butir + ' → ' + t.ke + (t.id ? ' (' + t.id + ')' : '');
+        $('ckTindak').appendChild(li);
+      });
+      $('ddKb').textContent = 'Hari ini, ' + res.waktu;
+      $('suksesCeklis').hidden = false; $('suksesCeklis').scrollIntoView({ behavior: 'smooth' });
+    }).catch(function (err) {
+      btn.disabled = false; btn.textContent = 'Simpan Ceklis';
+      galatCk(err && err.message ? err.message : 'Ceklis gagal disimpan. Periksa koneksi lalu coba lagi.');
+    });
+  };
 
   // ---------- Form laporan ----------
   $('btnLapor').onclick = function () {
