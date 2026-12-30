@@ -184,7 +184,7 @@
     </div>
 
     <a class="btn sekunder" id="linkCek" hidden>Log Cek Rutin (khusus petugas)</a>
-    <button type="button" class="btn sekunder" id="btnCeklis" hidden>Ceklis Kebersihan (petugas)</button>
+    <button type="button" class="btn sekunder" id="btnCeklis" hidden>Ceklis Kebersihan (petugas / supervisor)</button>
 
     <form id="formCeklis" class="card" hidden novalidate>
       <h2>Ceklis Kebersihan – <span id="kodeCeklis"></span></h2>
@@ -200,6 +200,25 @@
         <p class="meta" id="halo"></p>
         <button type="button" class="sekunder" id="btnSemuaBersih">Tandai semua bersih</button>
         <div id="daftarButir"></div>
+      </div>
+      <div id="areaNilai" hidden>
+        <p class="meta" id="haloNilai"></p>
+        <div class="kotak" id="infoCeklisHariIni"></div>
+        <label>Nilai kebersihan area</label>
+        <div class="pilihan" id="pilihanNilai"></div>
+        <div id="blokSesuai">
+          <label>Kondisi dibanding ceklis petugas hari ini</label>
+          <div class="pilihan" id="pilihanSesuai"></div>
+        </div>
+        <label for="catatanNilai">Catatan <span class="hint">(wajib bila tidak sesuai)</span></label>
+        <textarea id="catatanNilai" maxlength="500" placeholder="Mis. lantai bersih, tetapi tempat sampah belum dikosongkan"></textarea>
+        <label for="fotoNilai">Foto bukti penilaian <span class="hint">(wajib)</span></label>
+        <input type="file" id="fotoNilai" accept="image/*">
+        <div id="blokTemuan" hidden>
+          <label>Temuan kotor berat yang masih terbuka</label>
+          <div class="hint">Centang yang sudah ditangani untuk menutupnya.</div>
+          <div id="daftarTemuan"></div>
+        </div>
       </div>
       <div class="galat" id="galatCeklis"></div>
       <br>
@@ -347,8 +366,10 @@
     if (d.kebersihan && d.kebersihan.butir && d.kebersihan.butir.length) {
       KB = d.kebersihan;
       $('ddKb').textContent = KB.terakhir; $('dtKb').hidden = false; $('ddKb').hidden = false;
-      $('statusKb').textContent = 'Kebersihan: ' + KB.status;
-      $('statusKb').className = 'status s-' + KB.statusKelas; $('statusKb').hidden = false;
+      if (KB.status) {
+        $('statusKb').textContent = 'Kebersihan: ' + KB.status;
+        $('statusKb').className = 'status s-' + (KB.statusKelas || 'abu'); $('statusKb').hidden = false;
+      }
       $('btnCeklis').hidden = false;
     }
 
@@ -483,7 +504,8 @@
   }
 
   // ---------- Ceklis kebersihan (petugas) ----------
-  var KB = null, PIN = '';
+  var KB = null, PIN = '', MODE = 'ceklis';
+  var KESESUAIAN = ['Sesuai dengan ceklis petugas', 'Tidak sesuai dengan ceklis petugas'];
   var KATEGORI = ['Kotor berat / perlu penanganan khusus', 'Rusak / perlu perbaikan', 'Perlengkapan habis'];
   function ambilPin() { try { return localStorage.getItem('pinPetugas') || ''; } catch (e) { return ''; } }
   function simpanPin(p) {
@@ -515,9 +537,15 @@
         b.disabled = false; b.textContent = 'Masuk';
         if (!res.ok) { lupakanPin(); return galatCk(res.error); }
         PIN = p; simpanPin(p);
-        $('halo').textContent = 'Petugas: ' + res.nama + '. Pilih Bersih atau Bermasalah untuk setiap butir.';
-        $('langkahPin').hidden = true; renderButir();
-        $('areaButir').hidden = false; $('btnKirimCeklis').hidden = false;
+        $('langkahPin').hidden = true; $('btnKirimCeklis').hidden = false;
+        if (res.peran === 'Supervisor') {
+          MODE = 'nilai'; $('btnKirimCeklis').textContent = 'Simpan Penilaian';
+          renderNilai(res); $('areaNilai').hidden = false;
+        } else {
+          MODE = 'ceklis';
+          $('halo').textContent = 'Petugas: ' + res.nama + '. Pilih Bersih atau Bermasalah untuk setiap butir.';
+          renderButir(); $('areaButir').hidden = false;
+        }
       })
       .catch(function () { b.disabled = false; b.textContent = 'Masuk'; galatCk('Gagal terhubung. Periksa koneksi lalu coba lagi.'); });
   };
@@ -550,12 +578,71 @@
       w.appendChild(el);
     });
   }
+  var ADA_CEKLIS = false;
+  function radio(wadah, nama, nilai, teks) {
+    var lab = document.createElement('label'), inp = document.createElement('input');
+    inp.type = 'radio'; inp.name = nama; inp.value = nilai;
+    lab.appendChild(inp); lab.appendChild(document.createTextNode(teks)); $(wadah).appendChild(lab);
+  }
+  function renderNilai(res) {
+    $('haloNilai').textContent = 'Supervisor: ' + res.nama + '. Periksa area, lalu beri nilai dan foto.';
+    var ck = res.ceklisHariIni; ADA_CEKLIS = !!ck;
+    $('infoCeklisHariIni').textContent = ck
+      ? 'Ceklis petugas hari ini: ' + ck.waktu + ' oleh ' + ck.petugas + ' · ' + (ck.bermasalah ? ck.bermasalah + ' temuan (' + ck.ringkasan + ')' : 'semua butir bersih')
+      : 'Belum ada ceklis petugas hari ini.';
+    $('pilihanNilai').innerHTML = ''; $('pilihanSesuai').innerHTML = ''; $('daftarTemuan').innerHTML = '';
+    (res.nilaiLabel || []).forEach(function (t, i) { radio('pilihanNilai', 'nilai', String(i + 1), (i + 1) + ' – ' + t); });
+    KESESUAIAN.forEach(function (t) { radio('pilihanSesuai', 'sesuai', t, t); });
+    $('blokSesuai').hidden = !ADA_CEKLIS;
+    var tb = res.temuanTerbuka || [];
+    tb.forEach(function (t) {
+      var el = document.createElement('div'); el.className = 'butir'; el.dataset.id = t.id;
+      var lab = document.createElement('label'), cb = document.createElement('input'); cb.type = 'checkbox';
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(t.butir + ' · ' + t.waktu + (t.catatan ? ' · ' + t.catatan : '')));
+      var cat = document.createElement('input'); cat.type = 'text'; cat.maxLength = 300; cat.placeholder = 'Catatan penanganan (opsional)'; cat.hidden = true;
+      cb.onchange = function () { cat.hidden = !cb.checked; };
+      el.appendChild(lab); el.appendChild(cat); el._cb = cb; el._cat = cat;
+      $('daftarTemuan').appendChild(el);
+    });
+    $('blokTemuan').hidden = !tb.length;
+  }
+  function kirimNilai() {
+    var nilai = (document.querySelector('input[name="nilai"]:checked') || {}).value;
+    var ses = (document.querySelector('input[name="sesuai"]:checked') || {}).value;
+    var catatan = $('catatanNilai').value.trim();
+    if (!nilai) return galatCk('Pilih nilai kebersihan 1 sampai 5.');
+    if (ADA_CEKLIS && !ses) return galatCk('Pilih apakah kondisi sesuai dengan ceklis petugas.');
+    if (ses === KESESUAIAN[1] && catatan.length < 5) return galatCk('Tuliskan bagian yang tidak sesuai.');
+    var f = $('fotoNilai').files[0];
+    if (!f) return galatCk('Foto bukti penilaian wajib dilampirkan.');
+    var tutup = Array.prototype.filter.call(document.querySelectorAll('#daftarTemuan .butir'), function (el) { return el._cb.checked; })
+      .map(function (el) { return { id: el.dataset.id, catatan: el._cat.value.trim() }; });
+    var btn = $('btnKirimCeklis'); btn.disabled = true; btn.textContent = 'Menyimpan...';
+    kompres(f).then(function (foto) {
+      return panggil(API, { method: 'POST', body: JSON.stringify({ aksi: 'penilaian', idRuangan: CFG.idRuangan, pin: PIN,
+        nilai: Number(nilai), kesesuaian: ses, catatan: catatan, foto: foto, tutup: tutup }) });
+    }).then(function (res) {
+      if (!res.ok) throw new Error(res.error);
+      $('formCeklis').hidden = true;
+      $('suksesCeklis').querySelector('h2').textContent = 'Penilaian tersimpan';
+      $('ckWaktu').textContent = 'Nilai ' + res.nilai + ' – ' + res.label;
+      $('ckStatus').textContent = res.id + (res.dariAcak ? ' · dari daftar cek acak hari ini' : '');
+      $('ckTindak').innerHTML = '';
+      if (res.ditutup) { var li = document.createElement('li'); li.textContent = res.ditutup + ' temuan ditutup'; $('ckTindak').appendChild(li); }
+      $('suksesCeklis').hidden = false; $('suksesCeklis').scrollIntoView({ behavior: 'smooth' });
+    }).catch(function (err) {
+      btn.disabled = false; btn.textContent = 'Simpan Penilaian';
+      galatCk(err && err.message ? err.message : 'Penilaian gagal disimpan. Periksa koneksi lalu coba lagi.');
+    });
+  }
+
   $('btnSemuaBersih').onclick = function () {
     Array.prototype.forEach.call(document.querySelectorAll('#daftarButir .butir'), function (el) { el._pilih('Bersih'); });
   };
 
   $('formCeklis').onsubmit = function (ev) {
     ev.preventDefault(); galatCk('');
+    if (MODE === 'nilai') return kirimNilai();
     var els = Array.prototype.slice.call(document.querySelectorAll('#daftarButir .butir'));
     for (var i = 0; i < els.length; i++) {
       var el = els[i], nm = el.dataset.butir;
@@ -592,7 +679,7 @@
       $('ddKb').textContent = 'Hari ini, ' + res.waktu;
       var adaTemuan = (res.tindak || []).length > 0;
       $('statusKb').textContent = 'Kebersihan: ' + (adaTemuan ? 'Ada temuan: ' + res.tindak.map(function (t) { return t.butir; }).join(', ') : 'Bersih');
-      $('statusKb').className = 'status s-' + (adaTemuan ? 'kuning' : 'hijau');
+      $('statusKb').className = 'status s-' + (adaTemuan ? 'kuning' : 'hijau'); $('statusKb').hidden = false;
       $('suksesCeklis').hidden = false; $('suksesCeklis').scrollIntoView({ behavior: 'smooth' });
     }).catch(function (err) {
       btn.disabled = false; btn.textContent = 'Simpan Ceklis';
