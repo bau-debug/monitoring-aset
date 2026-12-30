@@ -95,6 +95,8 @@
   .butir .detail { margin-top:10px; padding:10px; background:#f9fafb; border-radius:8px; }
   .butir select { width:100%; padding:10px; border:1px solid #d1d5db; border-radius:8px; font-size:16px; margin-bottom:8px; background:#fff; }
   .butir textarea { min-height:60px; margin-bottom:8px; }
+  .lencana { margin-top:12px; display:flex; flex-wrap:wrap; gap:6px; }
+  .lencana .status { margin-top:0; }
   [hidden] { display:none !important; }
   footer { text-align:center; color:var(--abu); font-size:12px; margin:18px 0 8px; }
 </style>
@@ -116,10 +118,10 @@
       <div class="kode" id="kode"></div>
       <h1 id="nama"></h1>
       <div class="meta" id="lokasi"></div>
-      <span class="status" id="status"></span>
+      <div class="lencana"><span class="status" id="status"></span> <span class="status" id="statusKb" hidden></span></div>
       <dl>
-        <dt>Cek rutin terakhir</dt><dd id="cekTerakhir"></dd>
-        <dt>Kondisi terakhir</dt><dd id="kondisi"></dd>
+        <dt>Cek teknisi terakhir</dt><dd id="cekTerakhir"></dd>
+        <dt>Kondisi teknis</dt><dd id="kondisi"></dd>
         <dt id="dtKb" hidden>Ceklis kebersihan</dt><dd id="ddKb" hidden></dd>
       </dl>
     </div>
@@ -305,7 +307,7 @@
     $('kodeForm').textContent = d.ruang.id;
     $('nama').textContent = d.ruang.nama;
     $('lokasi').textContent = d.ruang.lokasi;
-    $('status').textContent = d.status;
+    $('status').textContent = 'Teknis: ' + d.status;
     $('status').className = 'status s-' + d.statusKelas;
     $('cekTerakhir').textContent = d.cekTerakhir;
     $('kondisi').textContent = d.kondisi;
@@ -345,6 +347,8 @@
     if (d.kebersihan && d.kebersihan.butir && d.kebersihan.butir.length) {
       KB = d.kebersihan;
       $('ddKb').textContent = KB.terakhir; $('dtKb').hidden = false; $('ddKb').hidden = false;
+      $('statusKb').textContent = 'Kebersihan: ' + KB.status;
+      $('statusKb').className = 'status s-' + KB.statusKelas; $('statusKb').hidden = false;
       $('btnCeklis').hidden = false;
     }
 
@@ -586,6 +590,9 @@
         $('ckTindak').appendChild(li);
       });
       $('ddKb').textContent = 'Hari ini, ' + res.waktu;
+      var adaTemuan = (res.tindak || []).length > 0;
+      $('statusKb').textContent = 'Kebersihan: ' + (adaTemuan ? 'Ada temuan: ' + res.tindak.map(function (t) { return t.butir; }).join(', ') : 'Bersih');
+      $('statusKb').className = 'status s-' + (adaTemuan ? 'kuning' : 'hijau');
       $('suksesCeklis').hidden = false; $('suksesCeklis').scrollIntoView({ behavior: 'smooth' });
     }).catch(function (err) {
       btn.disabled = false; btn.textContent = 'Simpan Ceklis';
